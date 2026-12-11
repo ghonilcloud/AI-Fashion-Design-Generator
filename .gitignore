@@ -49,3 +49,13 @@ backend/media/generated/*
 .DS_Store
 Thumbs.db
 last_image_prompt.txt
+
+# experiment outputs: keep CSVs/analysis in git, not images
+experiments/results*/images/
+experiments/results*/warmup/
+experiments/results_smoke_cpu/
+
+# Claude Code files
+.claude/
+CLAUDE.md
+CLAUDE.local.md

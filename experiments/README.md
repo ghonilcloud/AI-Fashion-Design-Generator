@@ -1,100 +1,43 @@
 # Experiments
 
-This folder contains the paper experiment workflow for CAD-sketch fashion generation.
+Four steps; only step 2 needs a GPU.
 
-The canonical pipeline is:
+| Step | Command | Where |
+|---|---|---|
+| 1. Prompts (once) | `python experiments/build_prompts.py` | local, needs Gemini key |
+| 2. Images | `python experiments/run_experiment.py --grid pilot` then `--grid all` | GPU machine, see `RUN_ON_GPU.md` |
+| 3. Metrics | `python experiments/evaluate.py` | any machine (CPU is fine) |
+| 4. Tables + statistics | `python experiments/analyze.py` | any machine |
 
-1. Put CAD sketch images in a dataset folder.
-2. Run the full experiment grid with `run_experiment.py`.
-3. Summarize `raw_results.csv` with `summarize_results.py`.
+## Grid (693 images)
 
-The experiment code uses the same backend modules as the app:
+- **main**: 21 sketches × prompt strategy {direct, rule_based, llm} × backbone {sd_v1_5, ssd_1b, sdxl}
+  × ControlNet 1.0 × seeds {42, 43, 44}; 20 steps, CFG 7.5, UniPC scheduler.
+- **ablation**: SD 1.5 × ControlNet {0.0 (off), 0.5} × 3 strategies × 21 sketches, seed 42
+  (ControlNet 1.0 comes from the main grid).
 
-- Prompt generation: `backend.app.generator`
-- Image generation: `backend.app.image_generator`
-- Metrics: `experiments.metrics`
+Prompts are generated once per sketch and strategy (`datasets/manifests/prompts.json`) and reused for every
+backbone and seed. All strategies share the same style prefix, so only the Kansei wording differs.
 
-## Dataset
+## Metrics (`metrics.csv`)
 
-Default dataset path:
+| Metric | Meaning | Better |
+|---|---|---|
+| `silhouette_iou` | overlap of filled garment shapes, sketch vs render | higher |
+| `boundary_f1` | edge pixels matched within 3 px (precision/recall also stored) | higher |
+| `chamfer_px` | mean distance between edge sets, px at 512 | lower |
+| `edge_iou` | exact edge overlap (the original "Sketch IoU"; kept to explain its low values) | higher |
+| `clip_kansei` | CLIP ViT-L/14 cosine to the target Kansei profile text (same text for all strategies) | higher |
+| `kansei_margin` | target-profile cosine minus mean of the other profiles | > 0 |
+| `kansei_correct` | target profile ranked first among 3 (chance = 0.33) | higher |
 
-```text
-datasets/cad_sketches/
-```
+Latency (`diffusion_seconds`) is per image with a warm model; peak VRAM and CPU offload are logged per run,
+and GPU/software versions in `environment_*.json`.
 
-Supported image extensions:
+## Statistics (`analysis/`)
 
-```text
-.png, .jpg, .jpeg, .webp, .bmp
-```
+Seeds are averaged within each sketch (unit = sketch, n = 21). Means with 95% percentile-bootstrap CIs;
+Friedman test across conditions with Kendall's W; pairwise Wilcoxon signed-rank with Holm correction and
+rank-biserial r. `tables.md` collects every table.
 
-## Run Experiments
-
-Smoke run on five sketches:
-
-```bash
-python experiments/run_experiment.py --dataset datasets/cad_sketches --limit 5
-```
-
-Run or rerun all sketches, replacing existing rows with the same `run_id`:
-
-```bash
-python experiments/run_experiment.py --dataset datasets/cad_sketches --overwrite
-```
-
-Optional shared descriptors can be applied to every sketch:
-
-```bash
-python experiments/run_experiment.py --dataset datasets/cad_sketches --tones Elegant,Minimalist --kansei-words Airy,Structured
-```
-
-The runner evaluates all combinations of:
-
-- Prompt strategy: `rule_based`, `llm`
-- Model key: `sd_v1_5`, `sdxl`, `ssd_1b`
-- Inference steps: `10`, `20`
-- Guidance scale: `7.5`
-- ControlNet scale: `0.5`, `0.75`, `1.0`
-- Seed: `42`
-
-## Results Layout
-
-```text
-experiments/results/
-  raw_results.csv
-  images/
-  prompts/
-  metadata/
-  summary_by_model.csv
-  summary_by_prompt_strategy.csv
-  summary_by_model_and_prompt.csv
-  summary_by_controlnet_scale.csv
-  summary_by_steps.csv
-  paper_tables.md
-```
-
-`raw_results.csv` is the main experiment log. Each row is one generated output.
-
-`images/` stores generated images.
-
-`prompts/` stores the exact prompt text for each run.
-
-`metadata/` stores per-run JSON metadata, including generation parameters and metric details.
-
-## Summarize Results
-
-After `raw_results.csv` exists:
-
-```bash
-python experiments/summarize_results.py
-```
-
-This writes summary CSV files and `paper_tables.md`, which contains markdown tables ready to paste into the paper.
-
-## Metric Interpretation
-
-- CLIP text-image similarity is higher-is-better.
-- LPIPS perceptual distance is lower-is-better.
-- Sketch IoU is higher-is-better.
-- Lower latency and lower peak VRAM are better for deployment.
-
+`results_smoke_cpu/` is a CPU smoke test (SD 1.5, 4 steps, 2 sketches) used to validate the pipeline; not for the paper.

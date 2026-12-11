@@ -1,5 +1,1 @@
-"""Metric utilities for experiment evaluation."""
-
-from .evaluator import evaluate_generation
-
-__all__ = ["evaluate_generation"]
+"""Image metrics: structure.py (sketch fidelity) and kansei.py (CLIP Kansei alignment)."""

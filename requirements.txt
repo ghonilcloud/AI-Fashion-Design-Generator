@@ -1,3 +1,4 @@
+# torch/torchvision: install separately for your platform (CPU or CUDA build), see RUN_ON_GPU.md
 fastapi
 uvicorn[standard]
 python-multipart
@@ -6,13 +7,9 @@ google-genai
 python-dotenv
 numpy<2.0
 scipy
-torch
-torchvision
-diffusers
-transformers
-pillow
-controlnet-aux
-accelerate
+diffusers==0.43.0
+transformers==5.27.1
+accelerate==1.16.0
 safetensors
-lpips
-opencv-python
+pillow
+opencv-python-headless  # headless: no libGL needed in Docker slim images

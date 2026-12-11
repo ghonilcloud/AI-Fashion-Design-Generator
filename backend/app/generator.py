@@ -1,13 +1,21 @@
 """Build prompts using preset tones/Kansei words and optional Gemini expansion."""
 from typing import List
-import base64
 from pathlib import Path
 
 from .tones import TONES, KANSEI_WORDS
 from .llm_client import get_genai_client
 
 
-VALID_PROMPT_STRATEGIES = {"llm", "rule_based"}
+VALID_PROMPT_STRATEGIES = {"direct", "rule_based", "llm"}
+
+# Pinned for reproducibility (gemini-2.5-flash is no longer served to new API keys).
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_TEMPERATURE = 0.2
+LLM_MAX_WORDS = 40  # keeps the full prompt inside the 77-token CLIP text window used by SD and by the CLIP metric
+
+# Shared by all strategies and placed FIRST, so (a) only the Kansei wording differs between strategies and
+# (b) it survives the 77-token truncation of the diffusion text encoder.
+STYLE_PREFIX = "Fashion concept illustration of a single garment, front view, plain light background. "
 
 
 def normalize_prompt_strategy(prompt_strategy: str | None = "llm") -> str:
@@ -18,6 +26,7 @@ def normalize_prompt_strategy(prompt_strategy: str | None = "llm") -> str:
         "llm_prompt": "llm",
         "rule": "rule_based",
         "rule_based_prompt": "rule_based",
+        "keywords": "direct",
     }
     strategy = aliases.get(strategy, strategy)
     if strategy not in VALID_PROMPT_STRATEGIES:
@@ -26,42 +35,18 @@ def normalize_prompt_strategy(prompt_strategy: str | None = "llm") -> str:
     return strategy
 
 
-def build_gemini_instruction(
-    selected_tones: List[str], 
+def _join(words: List[str]) -> str:
+    return ", ".join(w.strip().lower() for w in words if w and w.strip())
+
+
+def build_direct_prompt(
+    selected_tones: List[str],
     selected_kansei: List[str],
-    sketch_path: str | Path = None,
+    garment_type: str | None = None,
 ) -> str:
-    """Construct an instruction for Gemini to expand into a detailed image prompt.
-
-    The instruction asks Gemini to produce a concise but highly-detailed image prompt
-    suited for fashion sketches with realistic rendering while preserving the uploaded sketch silhouette.
-    
-    If sketch_path is provided, include it so Gemini can analyze the actual sketch shape.
-    """
-    tone_clause = ", ".join(selected_tones) if selected_tones else ""
-    kansei_clause = ", ".join(selected_kansei) if selected_kansei else ""
-
-    instructions = (
-        f"You are a prompt engineer for fashion design generation. "
-        f"Your task is to PRESERVE the silhouette and shape of the provided sketch while enhancing it with vibrant styling.\n\n"
-        f"Selected tones/style: {tone_clause}\n"
-        f"Selected Kansei (sensory/feeling) keywords: {kansei_clause}\n\n"
-        "CRITICAL INSTRUCTIONS:\n"
-        "1. ANALYZE THE SKETCH SHAPE: Examine the uploaded sketch carefully. Identify the garment type, silhouette, sleeve type, hemline, and overall proportions.\n"
-        "2. PRESERVE THE EXACT SILHOUETTE: The generated output MUST maintain the same silhouette, neckline, sleeve shape, and hemline as the uploaded sketch.\n"
-        "3. RENDER WITH STYLE: Create a vibrant, well-rendered fashion design that applies the selected tones and Kansei through:\n"
-        "   - Rich, appropriate color palettes that match the tones (e.g., 'Elegant' = sophisticated colors, 'Vibrant' = bold colors)\n"
-        "   - Fabric textures and finishes (silk, cotton, structured, fluid, etc.)\n"
-        "   - Realistic material appearance while keeping artistic clarity\n"
-        "4. Output format: Produce a single, compact image-generation prompt (3-4 sentences) that describes:\n"
-        "   - The EXACT silhouette, neckline, sleeves, and fit of the sketch\n"
-        "   - The garment type and overall impression\n"
-        "   - A rich color palette and fabric suggestions aligned with the tones/Kansei\n"
-        "   - Details like draping, seams, textures, embellishments that enhance the style\n"
-        "5. Visual style: Fashion illustration with realistic rendering, rich colors, artistic but wearable aesthetic.\n"
-    )
-
-    return instructions
+    """Baseline: the user's own keywords, no expansion."""
+    words = _join([garment_type or "garment", *selected_tones, *selected_kansei])
+    return STYLE_PREFIX + words + "."
 
 
 def build_rule_based_prompt(
@@ -70,69 +55,73 @@ def build_rule_based_prompt(
     garment_type: str | None = None,
     sketch_metadata: str | None = None,
 ) -> str:
-    """Build a deterministic non-LLM prompt for controlled experiments."""
-    tones = ", ".join(selected_tones) if selected_tones else "none specified"
-    kansei_words = ", ".join(selected_kansei) if selected_kansei else "none specified"
-    garment_clause = f" The garment type is {garment_type.strip()}." if garment_type else ""
-    metadata_clause = (
-        f" Additional sketch metadata: {sketch_metadata.strip()}." if sketch_metadata else ""
-    )
-
+    """Deterministic template: keywords placed into fixed sentences (non-LLM baseline)."""
+    garment = (garment_type or "garment").strip()
+    tones = _join(selected_tones) or "neutral"
+    kansei = _join(selected_kansei) or "neutral"
+    metadata = f" {sketch_metadata.strip()}." if sketch_metadata else ""
     return (
-        "A CAD-style fashion technical drawing of a garment based on the uploaded sketch."
-        f"{garment_clause}{metadata_clause} "
-        "The design should preserve the original silhouette, neckline, sleeves, hemline, "
-        "and construction lines. "
-        f"The design should express the following tone descriptors: {tones}. "
-        f"The design should express the following Kansei descriptors: {kansei_words}. "
-        "Render as a clean fashion illustration with visible fabric texture, controlled colors, "
-        "and a plain background."
+        f"{STYLE_PREFIX}A {garment}. Style: {tones}. "
+        f"The fabric, colour and details feel {kansei}.{metadata}"
     )
 
 
-def call_gemini_for_prompt(instruction: str, sketch_path: str | Path = None, model: str = "gemini-2.5-flash") -> str:
-    """Call Gemini API with optional image attachment."""
+def build_gemini_instruction(
+    selected_tones: List[str],
+    selected_kansei: List[str],
+    sketch_path: str | Path = None,
+    garment_type: str | None = None,
+) -> str:
+    """System instruction sent to Gemini together with the sketch image (logged in the prompt cache)."""
+    garment_clause = f"Garment type: {garment_type}\n" if garment_type else ""
+    return (
+        "You write prompts for a text-to-image diffusion model that renders fashion concept illustrations "
+        "from a CAD-style flat sketch. The sketch structure is supplied to the model separately, so focus on "
+        "how the garment should look and feel.\n\n"
+        f"{garment_clause}"
+        f"Target tones: {_join(selected_tones) or 'none'}\n"
+        f"Target Kansei (affective) words: {_join(selected_kansei) or 'none'}\n\n"
+        "Look at the attached sketch. Then write ONE prompt that:\n"
+        "1. Names the garment type and its key structural features visible in the sketch "
+        "(silhouette, neckline, sleeves, closures, hem).\n"
+        "2. Translates the tones and Kansei words into concrete visual attributes: colour palette, fabric, "
+        "texture, finish, and small details. Choose attributes that a viewer would perceive as those feelings.\n"
+        f"3. Is at most {LLM_MAX_WORDS} words, plain comma-separated phrases or one or two sentences.\n"
+        "4. Does not mention backgrounds, camera, image quality, or the words 'sketch' or 'drawing'.\n"
+        "Return only the prompt text."
+    )
+
+
+def call_gemini_for_prompt(
+    instruction: str,
+    sketch_path: str | Path = None,
+    model: str = GEMINI_MODEL,
+) -> str:
+    """Call Gemini with the instruction and (if given) the cleaned sketch as a PNG."""
+    from google.genai import types
+
     client = get_genai_client()
-    
-    # If sketch provided, send it with the instruction so Gemini can analyze it
+    contents: list = [instruction]
     if sketch_path and Path(sketch_path).exists():
-        with open(sketch_path, "rb") as f:
-            image_data = base64.standard_b64encode(f.read()).decode("utf-8")
-        
-        # Determine mime type
-        suffix = Path(sketch_path).suffix.lower()
-        mime_type = "image/png" if suffix == ".png" else "image/jpeg" if suffix in [".jpg", ".jpeg"] else "image/png"
-        
-        # Send with image
-        response = client.models.generate_content(
-            model=model,
-            contents=[
-                {"text": instruction},
-                {
-                    "inline_data": {
-                        "mime_type": mime_type,
-                        "data": image_data,
-                    }
-                },
-            ],
-        )
-    else:
-        response = client.models.generate_content(model=model, contents=instruction)
-    
-    return getattr(response, 'text', str(response))
+        import io
+
+        from .sketch import prepare_sketch
+
+        buffer = io.BytesIO()
+        prepare_sketch(sketch_path, size=768).save(buffer, format="PNG")
+        contents.append(types.Part.from_bytes(data=buffer.getvalue(), mime_type="image/png"))
+
+    response = client.models.generate_content(
+        model=model,
+        contents=contents,
+        config=types.GenerateContentConfig(temperature=GEMINI_TEMPERATURE),
+    )
+    return (response.text or "").strip()
 
 
 def refine_for_image_model(gemini_text: str) -> str:
-    """Optionally transform the Gemini output into a final image prompt for the image model.
-
-    Appends rendering and quality instructions to produce vibrant, high-quality fashion designs.
-    """
-    suffix = (
-        "\n--rendering: fashion illustration with realistic fabric textures and rich colors; "
-        "artistic but wearable aesthetic; professional fashion design quality; "
-        "maintain sketch silhouette exactly; vibrant and well-lit; focus on garment appeal and style."
-    )
-    return gemini_text.strip() + suffix
+    """Final LLM prompt: shared style prefix + Gemini text (single line)."""
+    return STYLE_PREFIX + " ".join(gemini_text.split())
 
 
 def build_prompt_for_strategy(
@@ -142,10 +131,12 @@ def build_prompt_for_strategy(
     sketch_path: str | Path = None,
     garment_type: str | None = None,
     sketch_metadata: str | None = None,
-    model: str = "gemini-2.5-flash",
+    model: str = GEMINI_MODEL,
 ) -> tuple[str, str]:
     """Build the final image prompt and return `(prompt, normalized_strategy)`."""
     strategy = normalize_prompt_strategy(prompt_strategy)
+    if strategy == "direct":
+        return build_direct_prompt(selected_tones, selected_kansei, garment_type), strategy
     if strategy == "rule_based":
         return (
             build_rule_based_prompt(
@@ -157,6 +148,8 @@ def build_prompt_for_strategy(
             strategy,
         )
 
-    instruction = build_gemini_instruction(selected_tones, selected_kansei, sketch_path=sketch_path)
+    instruction = build_gemini_instruction(
+        selected_tones, selected_kansei, sketch_path=sketch_path, garment_type=garment_type
+    )
     gemini_prompt = call_gemini_for_prompt(instruction, sketch_path=sketch_path, model=model)
     return refine_for_image_model(gemini_prompt), strategy

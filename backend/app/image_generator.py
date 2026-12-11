@@ -23,7 +23,8 @@ from diffusers import (
     ControlNetModel,
     UniPCMultistepScheduler,
 )
-from controlnet_aux import LineartDetector
+
+from .sketch import CANNY_HIGH_THRESHOLD, CANNY_LOW_THRESHOLD, canny_control_image
 
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,28 @@ MODEL_REGISTRY = {
 }
 
 _PIPELINE_CACHE = {}
+LOW_VRAM_GB = 12  # below this, SDXL-class pipelines use model CPU offload (slower; logged as cpu_offload)
+
+
+def clear_pipeline_cache() -> None:
+    """Free loaded pipelines; call before switching models on small GPUs."""
+    _PIPELINE_CACHE.clear()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def needs_cpu_offload(pipeline_type: str, device: str) -> bool:
+    if device != "cuda" or pipeline_type != "sdxl":
+        return False
+    return torch.cuda.get_device_properties(0).total_memory / 1024**3 < LOW_VRAM_GB
+
+
+def _from_pretrained(cls, name: str, **kwargs):
+    """Prefer the fp16 weight variant (half the download; cast to torch_dtype) and fall back to full weights."""
+    try:
+        return cls.from_pretrained(name, variant="fp16", **kwargs)
+    except (OSError, ValueError):
+        return cls.from_pretrained(name, **kwargs)
 
 
 def resolve_model_config(
@@ -158,10 +181,11 @@ def load_controlnet_model(
 ) -> ControlNetModel:
     """Load a ControlNet model for sketch/line art guidance."""
     resolved_dtype = resolve_dtype(dtype, device)
-    controlnet = ControlNetModel.from_pretrained(
+    controlnet = _from_pretrained(
+        ControlNetModel,
         model_name,
         torch_dtype=resolved_dtype,
-        use_auth_token=os.environ.get("HUGGINGFACE_TOKEN"),
+        token=os.environ.get("HUGGINGFACE_TOKEN"),
     )
     return controlnet
 
@@ -207,40 +231,32 @@ def load_pipeline(
         if pipeline_type == "sdxl"
         else StableDiffusionControlNetPipeline
     )
-    pipe = pipeline_cls.from_pretrained(
+    extra = {"safety_checker": None, "requires_safety_checker": False} if pipeline_type == "sd" else {}
+    pipe = _from_pretrained(
+        pipeline_cls,
         resolved_base_model,
         controlnet=controlnet,
         torch_dtype=resolved_dtype,
-        use_auth_token=os.environ.get("HUGGINGFACE_TOKEN"),
+        token=os.environ.get("HUGGINGFACE_TOKEN"),
+        **extra,  # SD1.5 safety checker blacks out false positives on garment renders; disabled and reported
     )
-    
+
     pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config)
-    pipe = pipe.to(resolved_device)
-    
-    # Enable memory optimizations
-    if resolved_device == "cuda":
-        pipe.enable_attention_slicing()
-        try:
-            pipe.enable_xformers_memory_efficient_attention()
-        except Exception:
-            # xformers not available, that's fine
-            pass
-    
+    # No attention slicing: it inflates latency; PyTorch SDPA attention is used by default.
+    if needs_cpu_offload(pipeline_type, resolved_device):
+        pipe.enable_model_cpu_offload()
+        pipe.cpu_offload_enabled = True
+    else:
+        pipe = pipe.to(resolved_device)
+        pipe.cpu_offload_enabled = False
+
     _PIPELINE_CACHE[cache_key] = pipe
     return pipe
 
 
 def preprocess_sketch(sketch_path: str | Path, size: tuple[int, int] = (512, 512)) -> Image.Image:
-    """
-    Preprocess CAD sketch:
-    - Load image
-    - Convert to grayscale
-    - Resize to the model's expected conditioning size
-    - Optional: Apply line detection for cleaner edges
-    """
-    sketch = Image.open(sketch_path).convert("L")  # Grayscale
-    sketch = sketch.resize(size, Image.Resampling.LANCZOS)
-    return sketch.convert("RGB")
+    """ControlNet conditioning image: cleaned, label-free, aspect-preserving sketch -> Canny edge map."""
+    return canny_control_image(sketch_path, size=size[0])
 
 
 def generate_fashion_design(
@@ -316,15 +332,16 @@ def generate_fashion_design(
         "output_path": str(final_output_path),
         "device": resolved_device,
         "dtype": str(resolved_dtype),
+        "scheduler": "UniPCMultistepScheduler",
+        "control_image": "canny",
+        "canny_low_threshold": CANNY_LOW_THRESHOLD,
+        "canny_high_threshold": CANNY_HIGH_THRESHOLD,
+        "safety_checker": "disabled" if model_config.get("pipeline", "sd") == "sd" else "n/a",
     }
     logger.info("Generating fashion design with parameters: %s", metadata)
 
-    # Set seed for reproducibility
-    if seed is not None:
-        generator = torch.Generator(device=resolved_device)
-        generator.manual_seed(seed)
-    else:
-        generator = None
+    # CPU generator: the same seed gives the same initial noise on any GPU (and with CPU offload).
+    generator = torch.Generator(device="cpu").manual_seed(seed) if seed is not None else None
     
     # Preprocess sketch
     sketch = preprocess_sketch(sketch_path, size=(image_size, image_size))
@@ -338,8 +355,9 @@ def generate_fashion_design(
         dtype=resolved_dtype,
     )
     
-    # Generate
-    with torch.no_grad() if resolved_device == "cuda" else torch.inference_mode():
+    metadata["cpu_offload"] = bool(getattr(pipe, "cpu_offload_enabled", False))
+
+    with torch.inference_mode():
         image = pipe(
             prompt=prompt,
             image=sketch,
