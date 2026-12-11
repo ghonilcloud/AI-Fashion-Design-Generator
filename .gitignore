@@ -59,3 +59,4 @@ experiments/results_smoke_cpu/
 .claude/
 CLAUDE.md
 CLAUDE.local.md
+*.local.md
