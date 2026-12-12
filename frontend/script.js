@@ -202,6 +202,9 @@ async function handleGenerate() {
         // Add selected Kansei words
         const selectedKanseiWords = getSelectedValues('kansei');
         selectedKanseiWords.forEach(word => formData.append('kansei_words', word));
+
+        const garmentType = document.getElementById('garmentType').value.trim();
+        if (garmentType) formData.append('garment_type', garmentType);
         
         // Send request
         const response = await fetch(`${API_BASE_URL}/api/generate-design`, {
@@ -309,7 +312,8 @@ function formatModelName(modelKey) {
 function formatPromptStrategy(strategy) {
     const names = {
         llm: 'LLM Prompt',
-        rule_based: 'Rule-Based Prompt'
+        rule_based: 'Rule-Based Prompt',
+        direct: 'Direct Keywords'
     };
     return names[strategy] || strategy || 'N/A';
 }

@@ -157,7 +157,7 @@ textarea:focus {
     border-color: var(--primary-color);
 }
 
-select, input[type="number"] {
+select, input[type="number"], input[type="text"] {
     width: 100%;
     padding: 0.75rem;
     border: 1px solid var(--border-color);
@@ -168,7 +168,7 @@ select, input[type="number"] {
     font-size: 1rem;
 }
 
-select:focus, input[type="number"]:focus {
+select:focus, input[type="number"]:focus, input[type="text"]:focus {
     outline: none;
     border-color: var(--primary-color);
 }
