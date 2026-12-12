@@ -24,11 +24,18 @@ TOLERANCE_PX = 3
 
 
 def _fill_outer(mask: np.ndarray) -> np.ndarray:
-    """Close small gaps, then fill everything inside the outer contours."""
-    closed = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    filled = np.zeros_like(closed)
-    cv2.drawContours(filled, contours, -1, 1, thickness=cv2.FILLED)
+    """Close gaps, then fill everything inside the outer contours.
+
+    An outline with a gap fills to almost nothing, so the closing kernel grows until the fill covers
+    clearly more than the outline itself (a render's shoulder line can break for ~10 px).
+    """
+    for k in (7, 15, 31):
+        closed = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
+        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        filled = np.zeros_like(closed)
+        cv2.drawContours(filled, contours, -1, 1, thickness=cv2.FILLED)
+        if filled.sum() > 2 * closed.sum():  # interior got filled
+            break
     return filled.astype(bool)
 
 

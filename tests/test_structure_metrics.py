@@ -30,6 +30,13 @@ class StructureMetricTests(unittest.TestCase):
         self.assertGreater(m["boundary_f1"], 0.9)
         self.assertLess(m["chamfer_px"], 2.0)
 
+    def test_outline_with_gap_still_fills(self):
+        # Pilot case (Dress-01): the render's outline broke for ~10 px at the shoulder and the fill collapsed.
+        rgb = np.full((SIZE, SIZE, 3), 150, np.uint8)
+        pts = np.array([[216, 100], [312, 100], [360, 420], [152, 420], [200, 100]])
+        cv2.polylines(rgb, [pts], False, (20, 20, 20), 2)  # open between (200,100) and (216,100)
+        self.assertGreater(compare(_sketch(), rgb)["silhouette_iou"], 0.9)
+
     def test_blank_render_scores_zero(self):
         m = compare(_sketch(), np.full((SIZE, SIZE, 3), 150, np.uint8))
         self.assertEqual(m["silhouette_iou"], 0.0)
