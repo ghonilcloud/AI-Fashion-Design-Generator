@@ -60,3 +60,6 @@ experiments/results_smoke_cpu/
 CLAUDE.md
 CLAUDE.local.md
 *.local.md
+
+# confidential sketches (available on request, see datasets/README.md)
+datasets/cad_sketches/

@@ -1,6 +1,8 @@
 # Datasets
 
-`cad_sketches/` holds the 21 CAD-style flat sketches used in the paper (provided by the course lecturer).
+`cad_sketches/` holds the 21 CAD-style flat sketches used in the paper, drawn by co-author Grasheli Kusuma
+Andhini. They are confidential and not in this repository (gitignored); they are available from the corresponding
+author on reasonable request. Place them here to run the experiments.
 They are A4 portrait CMYK JPEGs with a caption under the garment; always load them through
 `backend/app/sketch.py`, which decodes CMYK correctly, removes the caption and pads to a square.
 
