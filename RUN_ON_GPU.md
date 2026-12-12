@@ -5,8 +5,8 @@ so **no API key is needed** and nothing is sent to Gemini. Metrics are computed 
 
 What you get back: `experiments/results/` (images, `raw_results.csv`, `environment_*.json`).
 
-- Pilot: 30 images, about 10 minutes on a T4 (most of it is model downloads, ~12 GB).
-- Full grid: 693 images, about 3 hours on a T4, about 5–7 hours on an 8 GB laptop GPU.
+- Pilot: 54 images, about 20 minutes on Kaggle (a good part is model downloads, ~12 GB).
+- Full grid: 1701 images, about 5–6 hours on two T4s, about 10–11 on one.
 - The run is **resumable**: if it stops, run the same command again and it skips finished images.
 - Run the whole grid on **one** machine: the paper compares model speeds, which is only fair on the same GPU.
 
@@ -20,11 +20,11 @@ What you get back: `experiments/results/` (images, `raw_results.csv`, `environme
 4. In the notebook's right panel:
    - **Input → Add Input** → your dataset.
    - **Settings → Accelerator → GPU T4 x2**. **Internet → On**.
-5. Run cells 1–4 one by one (the pilot). In **Output**, download `pilot.zip` and send it to Oneal.
-6. When the pilot looks right: **Save Version → Save & Run All (Commit)**. This runs the full grid in the
-   background (you can close the browser). When the version finishes, open it → **Output** → download `results.zip`.
+5. Run cells 1–4 (the pilot; cell 1 stops if an old package is attached). Download `pilot.zip` and send it to Oneal.
+6. **Save Version → Save & Run All (Commit)**. This runs the grid in the background (you can close the browser).
+   When the version finishes, open it → **Output** → download the results zip and send it to Oneal.
 
-Kaggle gives a weekly GPU quota (about 30 h) and a 12 h limit per run; this job needs about 3–4 h.
+Kaggle gives a weekly GPU quota (about 30 h) and a 12 h limit per run; this job needs about 5–6 h.
 
 ---
 

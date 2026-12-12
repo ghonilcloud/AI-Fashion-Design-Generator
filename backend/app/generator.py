@@ -17,6 +17,14 @@ LLM_MAX_WORDS = 40  # keeps the full prompt inside the 77-token CLIP text window
 # (b) it survives the 77-token truncation of the diffusion text encoder.
 STYLE_PREFIX = "Fashion concept illustration of a single garment, front view, plain light background. "
 
+# Shared by every condition. The second line keeps the output to one garment: without ControlNet the models otherwise
+# draw people, mannequins and multi-panel collages.
+NEGATIVE_PROMPT = (
+    "blurry, low quality, distorted, ugly, bad anatomy, "
+    "person, model, mannequin, body, hands, legs, multiple garments, collage, split view, cropped, text, frame, "
+    "patterned background"
+)
+
 
 def normalize_prompt_strategy(prompt_strategy: str | None = "llm") -> str:
     """Normalize supported prompt-strategy names and aliases."""

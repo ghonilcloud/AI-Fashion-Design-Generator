@@ -24,6 +24,7 @@ from diffusers import (
     UniPCMultistepScheduler,
 )
 
+from .generator import NEGATIVE_PROMPT
 from .sketch import CANNY_HIGH_THRESHOLD, CANNY_LOW_THRESHOLD, canny_control_image
 
 
@@ -269,7 +270,7 @@ def generate_fashion_design(
     num_inference_steps: int = 20,
     guidance_scale: float = 7.5,
     controlnet_conditioning_scale: float = 1.0,
-    negative_prompt: str = "blurry, low quality, distorted, ugly, bad anatomy",
+    negative_prompt: str = NEGATIVE_PROMPT,
     seed: int = None,
     prompt_strategy: str = "llm",
     sketch_id: str | None = None,

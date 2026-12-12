@@ -7,7 +7,7 @@ Every image is scored against the SAME garment-agnostic Kansei text for its targ
                   and are only meaningful relative to each other.
 - kansei_margin   cosine(target) - mean cosine(other profiles). > 0 means the image is closer to its own
                   Kansei profile than to the alternatives; this is the interpretable quantity.
-- kansei_correct  1 if the target profile has the highest cosine of the three (zero-shot; chance = 1/3).
+- kansei_correct  1 if the target profile has the highest cosine of all profiles (zero-shot; chance = 1/7).
 """
 from __future__ import annotations
 

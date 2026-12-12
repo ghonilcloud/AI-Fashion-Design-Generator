@@ -11,6 +11,10 @@ TONES = [
     "Playful",
     "Luxurious",
     "Sustainable",
+    "Bohemian",
+    "Retro",
+    "Festive",
+    "Sporty",
 ]
 
 KANSEI_WORDS = [
@@ -34,4 +38,17 @@ KANSEI_WORDS = [
     "Vibrant",
     "Contrast",
     "Soft",
+    "Bold",
+    "Neon",
+    "Sweet",
+    "Joyful",
+    "Floral",
+    "Dramatic",
+    "Golden",
+    "Warm",
+    "Earthy",
+    "Bright",
+    "Lively",
+    "Fresh",
+    "Cool",
 ]

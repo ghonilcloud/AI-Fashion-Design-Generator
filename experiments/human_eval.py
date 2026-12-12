@@ -1,15 +1,17 @@
-"""Human evaluation: build the forced-choice form images, then analyse the Google Form votes.
+"""Human evaluation: build the rating-form images, then analyse the Google Form ratings.
 
-    python experiments/human_eval.py build --model sdxl
+    python experiments/human_eval.py build
     python experiments/human_eval.py analyze --responses responses.csv
 
-build   -> <results>/human_eval/S01.png .. S13.png, key.csv (hidden answer key), form_items.md
-analyze -> <results>/human_eval/votes.csv, analysis.md
+build   -> <results>/human_eval/S01.png .. S14.png, key.csv (hidden answer key), form_items.md
+analyze -> <results>/human_eval/ratings.csv, analysis.md
 
-Each set shows the sketch and designs A, B, C (the three prompt strategies, shuffled per set) from one backbone,
-ControlNet 1.0, seed 42. 12 sets (4 sketches per Kansei profile, spread over categories) + 1 repeated set with the
-letters reshuffled. Raters answer Q1 (best expresses the target feelings) and Q2 (best keeps the sketch's shape).
-Form text and design: paper/human_eval/form_questions.md (outside the repo).
+Each set shows one sketch and designs A, B, C: one per backbone, in shuffled order, all at the same ControlNet scale
+and seed 42. The three prompt strategies rotate over the backbones, so every set also holds each strategy once.
+7 sketches (one per Kansei profile) x ControlNet 0.5 and 1.0 = 14 sets, 42 images. Each sketch appears once in the
+first half and once in the second, half of them at 0.5 first, so that ControlNet scale is not mixed up with fatigue.
+Raters score every design from 1 to 5: Q1 (expresses the target feelings), Q2 (keeps the sketch's shape).
+Q3 at the end rates the usefulness of such designs. Form text: paper/human_eval/form_questions.md (outside the repo).
 """
 from __future__ import annotations
 
@@ -27,30 +29,42 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.app.sketch import prepare_sketch  # noqa: E402
-from experiments.analyze import STRATEGY_ORDER, bootstrap_ci  # noqa: E402
+from experiments.analyze import MODEL_ORDER, STRATEGY_ORDER, bootstrap_ci, compare_conditions, to_md  # noqa: E402
 from experiments.build_prompts import MANIFEST  # noqa: E402
 
-SHOWN = {  # target feelings as written on the form
-    "P1": "Elegant, minimalist — airy, fluid, soft",
-    "P2": "Street, futuristic — structured, geometric, contrasting",
-    "P3": "Romantic, playful — layered, ornamental, vibrant",
-}
-PER_PROFILE = 4
-REPEAT_OF = 3  # the last set repeats set S03
+SCALES = [0.5, 1.0]
+IMAGE_SEED = 42
+LETTERS = ["A", "B", "C"]
 PANEL, GAP, LABEL_H = 320, 12, 44
-QCOL = re.compile(r"^(Q[12]) \((S\d\d)\)")  # form question titles start with "Q1 (S01)" / "Q2 (S01)"
+QCOL = re.compile(r"^(Q[12]) \((S\d\d)\).*\[([ABC])\]\s*$")  # grid export: "Q1 (S01): question text [A]"
 METRIC_FOR = {"Q1": "kansei_margin", "Q2": "boundary_f1"}
+SCALE = "controlnet_conditioning_scale"
+FACTORS = {"prompt_strategy": STRATEGY_ORDER, "model_key": MODEL_ORDER, SCALE: SCALES}
 
 
-def select_sketches(sets: pd.DataFrame, rng: np.random.Generator) -> list[str]:
-    """PER_PROFILE sketches per Kansei profile, taking one per garment category in turn."""
-    picked = []
-    for _, prof in sets.groupby("kansei_profile"):
-        groups = [sorted(g["sketch_id"]) for _, g in prof.groupby("category")]
-        rng.shuffle(groups)
-        round_robin = [g[i] for i in range(max(map(len, groups))) for g in groups if i < len(g)]
-        picked += round_robin[:PER_PROFILE]
-    return picked
+def design_sets(manifest: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """One row per rated image: set, letter and its hidden condition. Depends only on the manifest and the seed."""
+    rng = np.random.default_rng(seed)
+    used: dict[str, int] = {}
+    sketches = []
+    for _, group in manifest.groupby("kansei_profile"):  # one sketch per profile, from the least used garment category
+        group = group.iloc[rng.permutation(len(group))]
+        pick = min(group.itertuples(), key=lambda r: used.get(r.category, 0))
+        used[pick.category] = used.get(pick.category, 0) + 1
+        sketches.append((pick.sketch_id, pick.kansei_profile))
+    sketches = [sketches[i] for i in rng.permutation(len(sketches))]
+
+    rows = []
+    for half in (0, 1):
+        for i, (sketch_id, profile) in enumerate(sketches):
+            scale_idx = (i + half) % 2
+            rotation = i + scale_idx  # a different backbone-strategy pairing at each scale
+            order = rng.permutation(len(MODEL_ORDER))
+            for letter, m in zip(LETTERS, order):
+                rows.append({"set": f"S{half * len(sketches) + i + 1:02d}", "letter": letter, "sketch_id": sketch_id,
+                             "kansei_profile": profile, "model_key": MODEL_ORDER[m],
+                             "prompt_strategy": STRATEGY_ORDER[(m + rotation) % 3], SCALE: SCALES[scale_idx]})
+    return pd.DataFrame(rows)
 
 
 def composite(sketch_path: Path, design_paths: list[Path]) -> Image.Image:
@@ -58,130 +72,127 @@ def composite(sketch_path: Path, design_paths: list[Path]) -> Image.Image:
     panels = [prepare_sketch(sketch_path, PANEL)] + [Image.open(p).convert("RGB").resize((PANEL, PANEL)) for p in design_paths]
     sheet = Image.new("RGB", (len(panels) * (PANEL + GAP) + GAP, PANEL + LABEL_H + GAP), "white")
     draw, font = ImageDraw.Draw(sheet), ImageFont.load_default(size=30)
-    for i, (panel, label) in enumerate(zip(panels, ["Sketch", "A", "B", "C"])):
+    for i, (panel, label) in enumerate(zip(panels, ["Sketch", *LETTERS])):
         x = GAP + i * (PANEL + GAP)
         sheet.paste(panel, (x, LABEL_H))
         draw.text((x + PANEL // 2, LABEL_H // 2), label, fill="black", font=font, anchor="mm")
     return sheet
 
 
-def build(results: Path, model: str, seed: int) -> None:
+def form_items(key: pd.DataFrame, manifest: pd.DataFrame) -> str:
+    lines = ["# Form sections, in order\n"]
+    info = manifest.set_index("sketch_id")
+    for code, rows in key.groupby("set"):
+        tones, words = (info.at[rows["sketch_id"].iloc[0], c].replace(";", ", ").lower() for c in ("tones", "kansei_words"))
+        lines.append(f"- **{code} — Target feelings: {tones.capitalize()} — {words}** — image `{code}.png`")
+    return "\n".join(lines) + "\n"
+
+
+def build(results: Path, seed: int) -> None:
+    manifest = pd.read_csv(MANIFEST)
+    key = design_sets(manifest, seed)
     raw = pd.read_csv(results / "raw_results.csv")
-    raw = raw[(raw["status"] == "ok") & (raw["model_key"] == model)
-              & (raw["controlnet_conditioning_scale"] == 1.0) & (raw["seed"] == 42)]
-    complete = raw.groupby("sketch_id").filter(lambda g: set(g["prompt_strategy"]) >= set(STRATEGY_ORDER))
-    if complete.empty:
-        sys.exit(f"No sketch has all three strategies for model {model} at ControlNet 1.0, seed 42.")
-    rng = np.random.default_rng(seed)
-    sketches = select_sketches(complete.drop_duplicates("sketch_id"), rng)
-    rng.shuffle(sketches)
-    order = sketches + sketches[REPEAT_OF - 1 : REPEAT_OF]
-    sketch_paths = pd.read_csv(MANIFEST).set_index("sketch_id")["sketch_path"]
+    raw = raw[(raw["status"] == "ok") & (raw["seed"] == IMAGE_SEED)].drop_duplicates("run_id", keep="last")
+    key = key.merge(raw[["sketch_id", "model_key", "prompt_strategy", SCALE, "run_id", "generated_image_path"]],
+                    on=["sketch_id", "model_key", "prompt_strategy", SCALE], how="left", validate="one_to_one")
+    missing = key[key["run_id"].isna()]
+    if not missing.empty:
+        sys.exit(f"{len(missing)} of {len(key)} images are not in the results, e.g. {missing.iloc[0].to_dict()}")
 
     out = results / "human_eval"
     out.mkdir(exist_ok=True)
-    key, items = [], [f"# Form sections, in order ({model}, ControlNet 1.0, seed 42)\n"]
-    for i, sid in enumerate(order, 1):
-        code = f"S{i:02d}"
-        rows = complete[complete["sketch_id"] == sid].set_index("prompt_strategy")
-        letters = [str(s) for s in rng.permutation(STRATEGY_ORDER)]
-        composite(PROJECT_ROOT / sketch_paths[sid], [PROJECT_ROOT / rows.loc[s, "generated_image_path"] for s in letters]).save(out / f"{code}.png")
-        profile = rows["kansei_profile"].iloc[0]
-        key.append({"set": code, "sketch_id": sid, "kansei_profile": profile, "model_key": model,
-                    "A": letters[0], "B": letters[1], "C": letters[2],
-                    "repeat_of": f"S{REPEAT_OF:02d}" if i > len(sketches) else ""})
-        items.append(f"- **{code} — Target feelings: {SHOWN[profile]}** — image `{code}.png`")
-    pd.DataFrame(key).to_csv(out / "key.csv", index=False)
-    (out / "form_items.md").write_text("\n".join(items) + "\n", encoding="utf-8")
-    print(f"{len(order)} sets ({len(sketches)} sketches, {len(order) - len(sketches)} repeated) -> {out}")
+    paths = manifest.set_index("sketch_id")["sketch_path"]
+    for code, rows in key.groupby("set"):
+        designs = [results / "images" / Path(p).name for p in rows["generated_image_path"]]
+        composite(PROJECT_ROOT / paths[rows["sketch_id"].iloc[0]], designs).save(out / f"{code}.png")
+    key.drop(columns="generated_image_path").to_csv(out / "key.csv", index=False)
+    (out / "form_items.md").write_text(form_items(key, manifest), encoding="utf-8")
+    print(f"{key['set'].nunique()} sets, {len(key)} images -> {out}")
 
 
-def krippendorff_nominal(units: list[list[str]]) -> float:
-    """Krippendorff's alpha for nominal labels; each unit is the list of labels it received."""
-    labels = sorted({v for u in units for v in u})
-    idx = {v: i for i, v in enumerate(labels)}
-    o = np.zeros((len(labels), len(labels)))  # coincidence matrix
-    for u in units:
-        for a in range(len(u)):
-            for b in range(len(u)):
-                if a != b:
-                    o[idx[u[a]], idx[u[b]]] += 1 / (len(u) - 1)
-    n_c = o.sum(axis=1)
-    n = n_c.sum()
-    expected = n**2 - (n_c**2).sum()  # sum over c != k of n_c * n_k
-    return float("nan") if expected == 0 else float(1 - (n - 1) * (n - np.trace(o)) / expected)
+def krippendorff_interval(units: list[list[float]]) -> float:
+    """Krippendorff's alpha with the interval (squared) difference; each unit is the list of scores one image got."""
+    units = [np.asarray(u, float) for u in units if len(u) > 1]
+    if not units:
+        return float("nan")
+    values = np.concatenate(units)
+    n = len(values)
+    pairs = lambda v: ((v[:, None] - v[None, :]) ** 2).sum()  # over ordered pairs
+    expected = pairs(values) / (n * (n - 1))
+    observed = sum(pairs(u) / (len(u) - 1) for u in units) / n
+    return float("nan") if expected == 0 else float(1 - observed / expected)
 
 
-def read_votes(responses: Path, key: pd.DataFrame) -> pd.DataFrame:
-    resp = pd.read_csv(responses)
+def read_ratings(resp: pd.DataFrame, key: pd.DataFrame) -> pd.DataFrame:
     group_col = next((c for c in resp.columns if "describes you" in c.lower()), None)
     rows = []
     for col in resp.columns:
         m = QCOL.match(col.strip())
         if not m:
             continue
-        question, code = m.groups()
+        question, code, letter = m.groups()
         for rater, answer in resp[col].items():
-            if str(answer).strip() in ("A", "B", "C"):
+            score = re.match(r"[1-5]", str(answer).strip())
+            if score:
                 group = str(resp.at[rater, group_col]) if group_col else ""
                 rows.append({"rater": rater, "fashion_rater": group.lower().startswith("fashion design"),
-                             "question": question, "set": code, "sketch_id": key.at[code, "sketch_id"],
-                             "strategy": key.at[code, str(answer).strip()], "repeat_of": key.at[code, "repeat_of"]})
-    return pd.DataFrame(rows)
+                             "question": question, "set": code, "letter": letter, "rating": int(score[0])})
+    if not rows:
+        sys.exit("No ratings found: grid titles must start with 'Q1 (S01)' / 'Q2 (S01)' and have rows A, B, C.")
+    return pd.DataFrame(rows).merge(key, on=["set", "letter"], validate="many_to_one")
 
 
-def shares_per_sketch(votes: pd.DataFrame) -> pd.DataFrame:
-    """Sketch x strategy table of vote shares; a strategy nobody chose gets 0, not a missing column."""
-    return pd.crosstab(votes["sketch_id"], votes["strategy"], normalize="index").reindex(columns=STRATEGY_ORDER, fill_value=0)
+def per_image(ratings: pd.DataFrame) -> pd.DataFrame:
+    """Mean over raters -> one row per image with columns Q1 and Q2."""
+    index = ["sketch_id", "run_id", *FACTORS]
+    return ratings.pivot_table(index=index, columns="question", values="rating", aggfunc="mean").reset_index()
 
 
-def vote_summary(votes: pd.DataFrame) -> list[str]:
+def rating_summary(ratings: pd.DataFrame) -> list[str]:
+    images = per_image(ratings)
     lines = []
-    for q, v in votes.groupby("question"):
-        per_sketch = shares_per_sketch(v)
-        counts = v["strategy"].value_counts().reindex(STRATEGY_ORDER, fill_value=0)
-        chi = stats.chisquare(counts)
-        alpha = krippendorff_nominal(v.groupby("set")["strategy"].apply(list).tolist())
-        shares = ", ".join(f"{s} {per_sketch[s].mean():.2f} [{lo:.2f}, {hi:.2f}]"
-                           for s in STRATEGY_ORDER for lo, hi in [bootstrap_ci(per_sketch[s].to_numpy())])
-        lines.append(f"- **{q}** ({len(v)} votes, {v['rater'].nunique()} raters): {shares}; "
-                     f"chi2({len(STRATEGY_ORDER) - 1}) = {chi.statistic:.2f}, p = {chi.pvalue:.3g}; Krippendorff alpha = {alpha:.2f}")
+    for q in ("Q1", "Q2"):
+        r = ratings[ratings["question"] == q]
+        alpha = krippendorff_interval(r.groupby(["set", "letter"])["rating"].apply(list).tolist())
+        lines.append(f"- **{q}**: mean {r['rating'].mean():.2f} (SD {r['rating'].std():.2f}), {r['rater'].nunique()} raters, "
+                     f"{len(r)} ratings; Krippendorff alpha (interval) = {alpha:.2f}")
+        for factor, levels in FACTORS.items():
+            cells = []
+            for level in levels:
+                v = images[images[factor] == level].groupby("sketch_id")[q].mean().to_numpy()
+                lo, hi = bootstrap_ci(v)
+                cells.append(f"{level} {v.mean():.2f} [{lo:.2f}, {hi:.2f}]")
+            lines.append(f"  - {factor}: " + ", ".join(cells))
     return lines
 
 
 def analyze(results: Path, responses: Path) -> None:
     out = results / "human_eval"
-    key = pd.read_csv(out / "key.csv", keep_default_na=False).set_index("set")
-    votes = read_votes(responses, key)
-    if votes.empty:
-        sys.exit("No answers found: question titles must start with 'Q1 (S01)' / 'Q2 (S01)'.")
-    votes.to_csv(out / "votes.csv", index=False)
-    main = votes[votes["repeat_of"] == ""]
-
+    resp = pd.read_csv(responses)
+    ratings = read_ratings(resp, pd.read_csv(out / "key.csv"))
+    ratings.to_csv(out / "ratings.csv", index=False)
     md = ["# Human evaluation (generated by experiments/human_eval.py)\n",
-          "Vote share per strategy, mean over sketches [95% bootstrap CI]; chi-square against equal shares.\n",
-          "## All raters\n", *vote_summary(main), ""]
-    for name, part in (("Fashion-design raters", main[main["fashion_rater"]]), ("Other raters", main[~main["fashion_rater"]])):
+          "Ratings 1-5. Means over sketches (n = 7) [95% bootstrap CI].\n", "## All raters\n", *rating_summary(ratings), ""]
+    for name, part in (("Fashion-design raters", ratings[ratings["fashion_rater"]]), ("Other raters", ratings[~ratings["fashion_rater"]])):
         if not part.empty:
-            md += [f"## {name}\n", *vote_summary(part), ""]
+            md += [f"## {name}\n", *rating_summary(part), ""]
 
-    md.append("## Consistency (repeated set, same strategy chosen)\n")
-    for _, rep in votes[votes["repeat_of"] != ""].groupby("set"):
-        orig = votes[votes["set"] == rep["repeat_of"].iloc[0]]
-        pairs = rep.merge(orig, on=["rater", "question"], suffixes=("_rep", "_orig"))
-        for q, p in pairs.groupby("question"):
-            md.append(f"- {q}: {(p['strategy_rep'] == p['strategy_orig']).mean():.2f} of {len(p)} raters")
+    images = per_image(ratings)
+    md.append("## Tests (raters averaged per image, blocks = sketches)\n")
+    for factor, levels in FACTORS.items():
+        md += [to_md(compare_conditions(images, factor, levels, ["sketch_id"], metrics=["Q1", "Q2"])), ""]
 
-    metrics_csv = results / "metrics.csv"
-    if metrics_csv.exists():
-        m = pd.read_csv(metrics_csv)
-        m = m[(m["model_key"] == key["model_key"].iloc[0]) & (m["controlnet_conditioning_scale"] == 1.0) & (m["seed"] == 42)]
-        md.append("\n## Agreement with automatic metrics (Spearman over images)\n")
-        for q, v in main.groupby("question"):
-            share = shares_per_sketch(v).rename_axis(columns="prompt_strategy").stack().rename("share").reset_index()
-            share = share.merge(m, on=["sketch_id", "prompt_strategy"])
-            rho = stats.spearmanr(share["share"], share[METRIC_FOR[q]])
-            md.append(f"- {q} share vs {METRIC_FOR[q]}: rho = {rho.statistic:.2f}, p = {rho.pvalue:.3g} (n = {len(share)} images)")
+    useful = next((c for c in resp.columns if c.strip().startswith("Q3")), None)
+    if useful:
+        score = pd.to_numeric(resp[useful], errors="coerce").dropna()
+        md.append(f"## Q3 usefulness\n\nmean {score.mean():.2f}, median {score.median():g}, range {score.min():g}-{score.max():g}, n = {len(score)} raters\n")
+
+    if (results / "metrics.csv").exists():
+        both = images.merge(pd.read_csv(results / "metrics.csv")[["run_id", *METRIC_FOR.values()]], on="run_id", validate="one_to_one")
+        md.append("## Agreement with automatic metrics (Spearman over images)\n")
+        for q, metric in METRIC_FOR.items():
+            rho = stats.spearmanr(both[q], both[metric])
+            md.append(f"- {q} vs {metric}: rho = {rho.statistic:.2f}, p = {rho.pvalue:.3g} (n = {len(both)} images)")
 
     (out / "analysis.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
@@ -191,13 +202,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["build", "analyze"])
     parser.add_argument("--results", default="experiments/results")
-    parser.add_argument("--model", default="sdxl", help="backbone for the stimuli (build)")
     parser.add_argument("--seed", type=int, default=0, help="random seed for sketch choice and A/B/C order (build)")
     parser.add_argument("--responses", help="Google Forms CSV export (analyze)")
     args = parser.parse_args()
     results = PROJECT_ROOT / args.results
     if args.command == "build":
-        build(results, args.model, args.seed)
+        build(results, args.seed)
     else:
         analyze(results, Path(args.responses))
 

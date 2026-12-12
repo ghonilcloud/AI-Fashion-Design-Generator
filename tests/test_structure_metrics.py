@@ -37,6 +37,13 @@ class StructureMetricTests(unittest.TestCase):
         cv2.polylines(rgb, [pts], False, (20, 20, 20), 2)  # open between (200,100) and (216,100)
         self.assertGreater(compare(_sketch(), rgb)["silhouette_iou"], 0.9)
 
+    def test_garment_as_bright_as_its_background_is_still_seen(self):
+        # First full run: a pink garment on a pink background had no edges in greyscale and scored ~0.
+        contours, _ = cv2.findContours((_sketch() < 200).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        rgb = np.full((SIZE, SIZE, 3), 150, np.uint8)
+        cv2.drawContours(rgb, contours, -1, (230, 100, 198), cv2.FILLED)  # luminance 150, like the background
+        self.assertGreater(compare(_sketch(), rgb)["silhouette_iou"], 0.95)
+
     def test_blank_render_scores_zero(self):
         m = compare(_sketch(), np.full((SIZE, SIZE, 3), 150, np.uint8))
         self.assertEqual(m["silhouette_iou"], 0.0)

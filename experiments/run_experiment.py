@@ -8,7 +8,7 @@ Prompts come from datasets/manifests/prompts.json (made by build_prompts.py), so
 
 Grids:
     main      21 sketches x {direct, rule_based, llm} x {sd_v1_5, ssd_1b, sdxl} x ControlNet 1.0 x seeds {42,43,44}
-    ablation  21 sketches x {direct, rule_based, llm} x sd_v1_5 x ControlNet {0.0 (off), 0.5} x seed 42
+    ablation  21 sketches x {direct, rule_based, llm} x {sd_v1_5, ssd_1b, sdxl} x ControlNet {0.0 (off), 0.5} x seeds {42,43,44}
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ STEPS = 20
 CFG = 7.5
 GRIDS = {
     "main": dict(models=MODELS, cnet=[1.0], seeds=[42, 43, 44]),
-    "ablation": dict(models=["sd_v1_5"], cnet=[0.0, 0.5], seeds=[42]),
+    "ablation": dict(models=MODELS, cnet=[0.0, 0.5], seeds=[42, 43, 44]),
 }
 
 RESULTS_DIR = PROJECT_ROOT / "experiments" / "results"
@@ -55,8 +55,9 @@ def build_runs(grid_names: list[str], sketches: list[dict[str, str]]) -> list[di
         for model, sketch, strategy, cnet, seed in product(cfg["models"], sketches, STRATEGIES, cfg["cnet"], cfg["seeds"]):
             run_id = f"{sketch['sketch_id']}__{strategy}__{model}__cnet{cnet}__seed{seed}"
             runs.append(dict(run_id=run_id, grid=grid, sketch=sketch, strategy=strategy, model=model, cnet=cnet, seed=seed))
-    # Model-major order: each model is loaded once (and fits on small GPUs).
-    return sorted(runs, key=lambda r: MODELS.index(r["model"]))
+    # Model-major order: each model is loaded once (and fits on small GPUs). Then by seed, so a run that is cut
+    # short still leaves complete seeds.
+    return sorted(runs, key=lambda r: (MODELS.index(r["model"]), r["seed"]))
 
 
 def environment_info() -> dict[str, Any]:
@@ -112,7 +113,7 @@ def main() -> None:
     prompts = json.loads(PROMPTS_JSON.read_text(encoding="utf-8"))["prompts"]
     grid_names = ["main", "ablation"] if args.grid in ("all", "pilot") else [args.grid]
     if args.grid == "pilot":
-        sketches = [s for s in sketches if s["sketch_id"] in ("Dress-01", "Skirt-21")]
+        sketches = [s for s in sketches if s["sketch_id"] in ("Jacket-06", "Skirt-21")]
     wanted_models = set(args.models.split(","))
     runs = [r for r in build_runs(grid_names, sketches) if r["model"] in wanted_models]
     if args.grid == "pilot":

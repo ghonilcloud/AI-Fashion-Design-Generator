@@ -9,11 +9,11 @@ Four steps; only step 2 needs a GPU.
 | 3. Metrics | `python experiments/evaluate.py` | any machine (CPU is fine) |
 | 4. Tables + statistics | `python experiments/analyze.py` | any machine |
 
-## Grid (693 images)
+## Grid (1701 images: 21 x 3 strategies x 3 backbones x 3 ControlNet scales x 3 seeds)
 
 - **main**: 21 sketches × prompt strategy {direct, rule_based, llm} × backbone {sd_v1_5, ssd_1b, sdxl}
   × ControlNet 1.0 × seeds {42, 43, 44}; 20 steps, CFG 7.5, UniPC scheduler.
-- **ablation**: SD 1.5 × ControlNet {0.0 (off), 0.5} × 3 strategies × 21 sketches, seed 42
+- **ablation**: ControlNet {0.0 (off), 0.5} × 3 strategies × 3 backbones × 21 sketches, seeds 42/43/44
   (ControlNet 1.0 comes from the main grid).
 
 Prompts are generated once per sketch and strategy (`datasets/manifests/prompts.json`) and reused for every

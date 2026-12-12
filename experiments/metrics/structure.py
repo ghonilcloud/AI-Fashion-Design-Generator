@@ -21,6 +21,9 @@ from backend.app.sketch import CANNY_HIGH_THRESHOLD, CANNY_LOW_THRESHOLD, INK_TH
 
 SIZE = 512
 TOLERANCE_PX = 3
+# Renders use half the sketch thresholds: garment and background are often close in colour, and at 100/200 the
+# outline breaks. Lower values (30/60, 20/40) start to pick up background texture.
+RENDER_CANNY = (CANNY_LOW_THRESHOLD // 2, CANNY_HIGH_THRESHOLD // 2)
 
 
 def _fill_outer(mask: np.ndarray) -> np.ndarray:
@@ -49,7 +52,7 @@ def render_silhouette(render_rgb: np.ndarray) -> np.ndarray:
     Edge-based rather than colour-based: generated backgrounds often have smooth vignettes, which
     produce no edges but would pass a colour-distance threshold.
     """
-    edges = _edges(cv2.cvtColor(render_rgb, cv2.COLOR_RGB2GRAY), blur=True)
+    edges = _render_edges(render_rgb)
     mask = _fill_outer(cv2.dilate(edges.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
     # ponytail: keep components >= 5% of the largest one; drops specks, keeps multi-part garments.
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
@@ -60,10 +63,14 @@ def render_silhouette(render_rgb: np.ndarray) -> np.ndarray:
     return np.isin(labels, keep)
 
 
-def _edges(gray: np.ndarray, blur: bool) -> np.ndarray:
-    if blur:  # suppress fabric texture in renders; sketches are already clean
-        gray = cv2.GaussianBlur(gray, (5, 5), 0)
+def _sketch_edges(gray: np.ndarray) -> np.ndarray:
     return cv2.Canny(gray, CANNY_LOW_THRESHOLD, CANNY_HIGH_THRESHOLD) > 0
+
+
+def _render_edges(rgb: np.ndarray) -> np.ndarray:
+    """Edges found in any colour channel (greyscale hides a garment that is as bright as its background)."""
+    blurred = cv2.GaussianBlur(rgb, (5, 5), 0)  # suppress fabric texture
+    return np.any([cv2.Canny(channel, *RENDER_CANNY) > 0 for channel in cv2.split(blurred)], axis=0)
 
 
 def _distance_to(edges: np.ndarray) -> np.ndarray:
@@ -77,8 +84,8 @@ def compare(sketch_gray: np.ndarray, render_rgb: np.ndarray, tolerance_px: int =
     """All structural metrics for one aligned sketch/render pair (both SIZE x SIZE)."""
     s_mask, r_mask = sketch_silhouette(sketch_gray), render_silhouette(render_rgb)
     union = np.logical_or(s_mask, r_mask).sum()
-    s_edges = _edges(sketch_gray, blur=False)
-    r_edges = _edges(cv2.cvtColor(render_rgb, cv2.COLOR_RGB2GRAY), blur=True)
+    s_edges = _sketch_edges(sketch_gray)
+    r_edges = _render_edges(render_rgb)
 
     d_to_sketch, d_to_render = _distance_to(s_edges), _distance_to(r_edges)
     precision = float((d_to_sketch[r_edges] <= tolerance_px).mean()) if r_edges.any() else 0.0

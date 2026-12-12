@@ -1,22 +1,22 @@
 sketch_id,sketch_path,category,garment_type,kansei_profile,tones,kansei_words
 Dress-01,datasets/cad_sketches/Dress-01.jpg,dress,sleeveless double-breasted vest dress,P1,Elegant;Minimalist,Airy;Fluid;Soft
-Dress-07,datasets/cad_sketches/Dress-07.jpg,dress,long-sleeve shirt dress,P2,Street;Futuristic,Structured;Geometric;Contrast
-Dress-12,datasets/cad_sketches/Dress-12.jpg,dress,short-sleeve shirt dress with drawstring waist,P3,Romantic;Playful,Layered;Ornamental;Vibrant
-Jacket-01,datasets/cad_sketches/Jacket-01.jpg,jacket,double-breasted jacket,P1,Elegant;Minimalist,Airy;Fluid;Soft
-Jacket-04,datasets/cad_sketches/Jacket-04.jpg,jacket,collarless cropped jacket,P2,Street;Futuristic,Structured;Geometric;Contrast
-Jacket-06,datasets/cad_sketches/Jacket-06.jpg,jacket,peaked lapel jacket,P3,Romantic;Playful,Layered;Ornamental;Vibrant
-Pants-23,datasets/cad_sketches/Pants-23.jpg,pants,wide-leg wrap trousers,P1,Elegant;Minimalist,Airy;Fluid;Soft
-Skirt-04,datasets/cad_sketches/Skirt-04.jpg,skirt,six-gore panel skirt,P2,Street;Futuristic,Structured;Geometric;Contrast
-Skirt-21,datasets/cad_sketches/Skirt-21.jpg,skirt,handkerchief-hem flared skirt,P3,Romantic;Playful,Layered;Ornamental;Vibrant
-Skirt-26,datasets/cad_sketches/Skirt-26.jpg,skirt,tiered maxi skirt,P1,Elegant;Minimalist,Airy;Fluid;Soft
-Skirt-39,datasets/cad_sketches/Skirt-39.jpg,skirt,pinafore skirt with suspender straps,P2,Street;Futuristic,Structured;Geometric;Contrast
-Skirt-40,datasets/cad_sketches/Skirt-40.jpg,skirt,wide-leg culotte overalls,P3,Romantic;Playful,Layered;Ornamental;Vibrant
-Top-07,datasets/cad_sketches/Top-07.jpg,top,V-neck cardigan,P1,Elegant;Minimalist,Airy;Fluid;Soft
-Top-13,datasets/cad_sketches/Top-13.jpg,top,short-sleeve polo shirt,P2,Street;Futuristic,Structured;Geometric;Contrast
-Top-25,datasets/cad_sketches/Top-25.jpg,top,sleeveless shirt-collar blouse,P3,Romantic;Playful,Layered;Ornamental;Vibrant
-Top-32,datasets/cad_sketches/Top-32.jpg,top,long-sleeve button-up shirt,P1,Elegant;Minimalist,Airy;Fluid;Soft
-Top-38,datasets/cad_sketches/Top-38.jpg,top,bishop-sleeve blouse,P2,Street;Futuristic,Structured;Geometric;Contrast
-Top-39,datasets/cad_sketches/Top-39.jpg,top,princess-seam long-sleeve blouse,P3,Romantic;Playful,Layered;Ornamental;Vibrant
-Top-45,datasets/cad_sketches/Top-45.jpg,top,sleeveless bubble-hem top,P1,Elegant;Minimalist,Airy;Fluid;Soft
-Vest-01,datasets/cad_sketches/Vest-01.jpg,vest,shawl-collar tuxedo vest,P2,Street;Futuristic,Structured;Geometric;Contrast
-Vest-11,datasets/cad_sketches/Vest-11.jpg,vest,lapeled vest,P3,Romantic;Playful,Layered;Ornamental;Vibrant
+Dress-07,datasets/cad_sketches/Dress-07.jpg,dress,long-sleeve shirt dress,P2,Street;Futuristic,Bold;Neon;Geometric
+Dress-12,datasets/cad_sketches/Dress-12.jpg,dress,short-sleeve shirt dress with drawstring waist,P3,Romantic;Playful,Sweet;Joyful;Floral
+Jacket-01,datasets/cad_sketches/Jacket-01.jpg,jacket,double-breasted jacket,P4,Luxurious;Avant-garde,Dramatic;Golden;Ornamental
+Jacket-04,datasets/cad_sketches/Jacket-04.jpg,jacket,collarless cropped jacket,P5,Bohemian;Sustainable,Warm;Earthy;Textured
+Jacket-06,datasets/cad_sketches/Jacket-06.jpg,jacket,peaked lapel jacket,P6,Retro;Festive,Bright;Vibrant;Lively
+Pants-23,datasets/cad_sketches/Pants-23.jpg,pants,wide-leg wrap trousers,P7,Sporty;Technical,Fresh;Cool;Contrast
+Skirt-04,datasets/cad_sketches/Skirt-04.jpg,skirt,six-gore panel skirt,P1,Elegant;Minimalist,Airy;Fluid;Soft
+Skirt-21,datasets/cad_sketches/Skirt-21.jpg,skirt,handkerchief-hem flared skirt,P2,Street;Futuristic,Bold;Neon;Geometric
+Skirt-26,datasets/cad_sketches/Skirt-26.jpg,skirt,tiered maxi skirt,P3,Romantic;Playful,Sweet;Joyful;Floral
+Skirt-39,datasets/cad_sketches/Skirt-39.jpg,skirt,pinafore skirt with suspender straps,P4,Luxurious;Avant-garde,Dramatic;Golden;Ornamental
+Skirt-40,datasets/cad_sketches/Skirt-40.jpg,skirt,wide-leg culotte overalls,P5,Bohemian;Sustainable,Warm;Earthy;Textured
+Top-07,datasets/cad_sketches/Top-07.jpg,top,V-neck cardigan,P6,Retro;Festive,Bright;Vibrant;Lively
+Top-13,datasets/cad_sketches/Top-13.jpg,top,short-sleeve polo shirt,P7,Sporty;Technical,Fresh;Cool;Contrast
+Top-25,datasets/cad_sketches/Top-25.jpg,top,sleeveless shirt-collar blouse,P1,Elegant;Minimalist,Airy;Fluid;Soft
+Top-32,datasets/cad_sketches/Top-32.jpg,top,long-sleeve button-up shirt,P2,Street;Futuristic,Bold;Neon;Geometric
+Top-38,datasets/cad_sketches/Top-38.jpg,top,bishop-sleeve blouse,P3,Romantic;Playful,Sweet;Joyful;Floral
+Top-39,datasets/cad_sketches/Top-39.jpg,top,princess-seam long-sleeve blouse,P4,Luxurious;Avant-garde,Dramatic;Golden;Ornamental
+Top-45,datasets/cad_sketches/Top-45.jpg,top,sleeveless bubble-hem top,P5,Bohemian;Sustainable,Warm;Earthy;Textured
+Vest-01,datasets/cad_sketches/Vest-01.jpg,vest,shawl-collar tuxedo vest,P6,Retro;Festive,Bright;Vibrant;Lively
+Vest-11,datasets/cad_sketches/Vest-11.jpg,vest,lapeled vest,P7,Sporty;Technical,Fresh;Cool;Contrast

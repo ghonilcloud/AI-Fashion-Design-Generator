@@ -8,7 +8,7 @@ from typing import List
 
 from .config import UPLOADS_DIR, GENERATED_DIR, MEDIA_DIR
 from .models import GenerateDesignResponse
-from .generator import build_prompt_for_strategy, normalize_prompt_strategy
+from .generator import NEGATIVE_PROMPT, build_prompt_for_strategy, normalize_prompt_strategy
 from .tones import TONES, KANSEI_WORDS
 
 # Optional import - only load when needed to avoid PyTorch DLL issues
@@ -56,7 +56,7 @@ async def generate_design(
     guidance_scale: float = Form(7.5),
     controlnet_conditioning_scale: float = Form(1.0),
     seed: int | None = Form(None),
-    negative_prompt: str = Form("blurry, low quality, distorted, ugly, bad anatomy"),
+    negative_prompt: str = Form(NEGATIVE_PROMPT),
 ):
     """
     Main endpoint: receives sketch + kansei text + optional tones/Kansei words.
