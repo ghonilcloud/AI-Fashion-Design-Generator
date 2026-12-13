@@ -191,6 +191,11 @@ def main() -> None:
         t.to_csv(out / "tests_controlnet.csv", index=False)
         md += ["## RQ2 — tests across ControlNet scales\n", to_md(t), ""]
 
+    if len(models) > 2:
+        t = pd.concat([compare_conditions(abl[abl[scale] == c], "model_key", models, ["sketch_id"]).assign(**{scale: c}) for c in levels])
+        t.to_csv(out / "tests_backbone.csv", index=False)
+        md += ["## RQ3 — tests across backbones, per ControlNet scale\n", to_md(t), ""]
+
     lat = latency_table(main_grid)
     prompts = json.loads(PROMPTS_JSON.read_text(encoding="utf-8"))["prompts"].values()
     llm_s = np.array([p["llm_seconds"] for p in prompts if "llm_seconds" in p])

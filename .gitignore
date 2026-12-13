@@ -63,3 +63,6 @@ CLAUDE.local.md
 
 # confidential sketches (available on request, see datasets/README.md)
 datasets/cad_sketches/
+
+# Shows the confidential sketches
+/all_sketches.pdf
