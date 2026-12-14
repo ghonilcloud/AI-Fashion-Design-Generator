@@ -35,7 +35,7 @@ from experiments.build_prompts import MANIFEST  # noqa: E402
 SCALES = [0.5, 1.0]
 IMAGE_SEED = 42
 LETTERS = ["A", "B", "C"]
-PANEL, GAP, LABEL_H = 320, 12, 44
+PANEL, GAP, LABEL_H = 480, 16, 52
 QCOL = re.compile(r"^(Q[12]) \((S\d\d)\).*\[([ABC])\]\s*$")  # grid export: "Q1 (S01): question text [A]"
 METRIC_FOR = {"Q1": "kansei_margin", "Q2": "boundary_f1"}
 SCALE = "controlnet_conditioning_scale"
@@ -68,14 +68,14 @@ def design_sets(manifest: pd.DataFrame, seed: int) -> pd.DataFrame:
 
 
 def composite(sketch_path: Path, design_paths: list[Path]) -> Image.Image:
-    """Sketch | A | B | C, labelled, on white."""
+    """Labelled 2x2 sheet on white (Sketch, A / B, C), so the designs stay large enough on a phone."""
     panels = [prepare_sketch(sketch_path, PANEL)] + [Image.open(p).convert("RGB").resize((PANEL, PANEL)) for p in design_paths]
-    sheet = Image.new("RGB", (len(panels) * (PANEL + GAP) + GAP, PANEL + LABEL_H + GAP), "white")
-    draw, font = ImageDraw.Draw(sheet), ImageFont.load_default(size=30)
+    sheet = Image.new("RGB", (2 * (PANEL + GAP) + GAP, 2 * (PANEL + LABEL_H) + GAP), "white")
+    draw, font = ImageDraw.Draw(sheet), ImageFont.load_default(size=36)
     for i, (panel, label) in enumerate(zip(panels, ["Sketch", *LETTERS])):
-        x = GAP + i * (PANEL + GAP)
-        sheet.paste(panel, (x, LABEL_H))
-        draw.text((x + PANEL // 2, LABEL_H // 2), label, fill="black", font=font, anchor="mm")
+        x, y = GAP + i % 2 * (PANEL + GAP), i // 2 * (PANEL + LABEL_H)
+        sheet.paste(panel, (x, y + LABEL_H))
+        draw.text((x + PANEL // 2, y + LABEL_H // 2), label, fill="black", font=font, anchor="mm")
     return sheet
 
 
@@ -148,6 +148,21 @@ def per_image(ratings: pd.DataFrame) -> pd.DataFrame:
     return ratings.pivot_table(index=index, columns="question", values="rating", aggfunc="mean").reset_index()
 
 
+def within_sketch_rho(both: pd.DataFrame, a: str, b: str, n_perm: int = 10000, seed: int = 0) -> tuple[float, float]:
+    """Mean Spearman rho inside each sketch, with a two-sided p from shuffling b within sketches.
+
+    The images of one sketch resemble each other, so a plain p value over all images would be too small.
+    """
+    groups = [g[[a, b]].rank().to_numpy() for _, g in both.groupby("sketch_id")]
+    groups = [(g - g.mean(0)) / g.std(0) for g in groups if (g.std(0) > 0).all()]
+    if not groups:
+        return float("nan"), float("nan")
+    rng = np.random.default_rng(seed)
+    observed = np.mean([(g[:, 0] * g[:, 1]).mean() for g in groups])
+    null = np.mean([(g[:, 0] * rng.permuted(np.tile(g[:, 1], (n_perm, 1)), axis=1)).mean(1) for g in groups], axis=0)
+    return float(observed), float((1 + (np.abs(null) >= abs(observed) - 1e-12).sum()) / (n_perm + 1))
+
+
 def rating_summary(ratings: pd.DataFrame) -> list[str]:
     images = per_image(ratings)
     lines = []
@@ -189,10 +204,11 @@ def analyze(results: Path, responses: Path) -> None:
 
     if (results / "metrics.csv").exists():
         both = images.merge(pd.read_csv(results / "metrics.csv")[["run_id", *METRIC_FOR.values()]], on="run_id", validate="one_to_one")
-        md.append("## Agreement with automatic metrics (Spearman over images)\n")
+        md.append("## Agreement with automatic metrics (Spearman)\n")
         for q, metric in METRIC_FOR.items():
-            rho = stats.spearmanr(both[q], both[metric])
-            md.append(f"- {q} vs {metric}: rho = {rho.statistic:.2f}, p = {rho.pvalue:.3g} (n = {len(both)} images)")
+            rho, p = within_sketch_rho(both, q, metric)
+            md.append(f"- {q} vs {metric}: mean within-sketch rho = {rho:.2f}, permutation p = {p:.3g}; "
+                      f"over all {len(both)} images rho = {stats.spearmanr(both[q], both[metric]).statistic:.2f} (descriptive)")
 
     (out / "analysis.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))

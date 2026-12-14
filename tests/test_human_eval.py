@@ -3,7 +3,7 @@ import unittest
 import pandas as pd
 
 from experiments.build_prompts import MANIFEST
-from experiments.human_eval import SCALE, design_sets, krippendorff_interval, read_ratings
+from experiments.human_eval import SCALE, design_sets, krippendorff_interval, read_ratings, within_sketch_rho
 
 
 class FormDesignTest(unittest.TestCase):
@@ -33,6 +33,19 @@ class FormDesignTest(unittest.TestCase):
         self.assertEqual(r["rating"].tolist(), [4, 2])
         self.assertEqual(r["fashion_rater"].tolist(), [True, False])
         self.assertEqual(set(r["model_key"]), {b["model_key"]})
+
+
+class WithinSketchRhoTest(unittest.TestCase):
+    def test_ignores_differences_between_sketches(self):
+        # perfectly ordered inside every sketch, while the sketch averages run the other way
+        both = pd.DataFrame([{"sketch_id": s, "x": i - 100 * s, "y": i + 100 * s} for s in range(7) for i in range(6)])
+        rho, p = within_sketch_rho(both, "x", "y", n_perm=2000)
+        self.assertAlmostEqual(rho, 1.0)
+        self.assertLess(p, 0.001)
+
+    def test_constant_ratings_give_nan(self):
+        both = pd.DataFrame({"sketch_id": [0, 0, 1, 1], "x": [3, 3, 3, 3], "y": [1, 2, 3, 4]})
+        self.assertTrue(pd.isna(within_sketch_rho(both, "x", "y")[0]))
 
 
 class KrippendorffTest(unittest.TestCase):
